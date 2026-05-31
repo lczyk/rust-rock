@@ -47,4 +47,11 @@ jobs:
             artefacts/*.tar.xz
             artefacts/*.tar.xz.sha256
           fail_on_unmatched_files: true
+          # body goes above the auto-generated "What's Changed" changelog.
+          # one line per paragraph -- github renders release notes as GFM,
+          # where a single newline becomes a hard line break.
+          body: |
+            ### BYOL -- bring your own linker
+
+            this is a cranelift-only rustc (no LLVM codegen backend). it does not provide a linker of its own to rely on -- rustc still shells out to an external linker for the final link step, so you must bring one. a system `cc` / `ld` works, or a standalone linker like [wild](https://github.com/wild-linker/wild). the not-quite-rust rock wires up wild for you; standalone consumers of these tarballs supply their own.
           generate_release_notes: true
