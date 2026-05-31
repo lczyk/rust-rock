@@ -1,17 +1,25 @@
 name: cranelift-Release
 
-# Build + test + publish to a github release on push of a
-# cranelift revision tag (cranelift-<major.minor>/r<rev>, e.g.
-# cranelift-1.93/r1).
+# Build + test + publish on push of a cranelift revision tag
+# (cranelift-<major.minor>/r<rev>, e.g. cranelift-1.93/r1).
 #
-# Mirrors the shape of release.yaml for the LLVM rock.
+# Rolling release: the rev tag triggers the run, but the published
+# github release always rolls into a single fixed tag, cranelift-1.93.
+# Each run deletes the prior cranelift release object(s) and recreates
+# cranelift-1.93 at the triggering commit, so the toolchain lives at a
+# stable URL -- releases/download/cranelift-1.93/<file> -- and the rock
+# pins the bare cranelift-1.93 tag, never a per-rev one. The rev tags
+# stay as git refs (audit trail / rollback); only the release objects
+# roll. Not make_latest -- the rock rN release (release.yaml) owns that.
 
 on:
   push:
     tags:
-      # `**` matches `/` -- needed for tags like cranelift-1.93/r2.
-      # bare `*` would only match cranelift-1.93 (no slash).
-      - 'cranelift-**'
+      # Only rev tags trigger -- cranelift-<ver>/r<n> (e.g. cranelift-1.93/r2).
+      # `*` does not cross `/`, so this matches the rev tags but NOT the fixed
+      # cranelift-1.93 release tag the rolling publish recreates below --
+      # which would otherwise self-trigger this workflow in a loop.
+      - 'cranelift-*/r[0-9]*'
   workflow_dispatch:
 
 jobs:
@@ -40,18 +48,43 @@ jobs:
       - name: List artefacts
         run: ls -la artefacts/
 
-      - name: Attach to github release
+      - name: Roll prior cranelift release objects
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # Drop every existing cranelift release object: the fixed
+          # cranelift-1.93 one and any leftover per-rev cranelift-1.93/rN
+          # releases from the old scheme. Only the fixed cranelift-1.93 tag
+          # is removed (--cleanup-tag), so it can be recreated at this commit;
+          # the rev tags keep their refs (no --cleanup-tag).
+          gh release list --json tagName --jq '.[].tagName' \
+            | grep -E '^cranelift-1\.93(/r[0-9]+)?$' \
+            | while read -r t; do
+                if [ "$t" = "cranelift-1.93" ]; then
+                  echo "deleting fixed release + tag: $t"
+                  gh release delete "$t" --cleanup-tag --yes || true
+                else
+                  echo "deleting prior rev release object (keep ref): $t"
+                  gh release delete "$t" --yes || true
+                fi
+              done
+
+      - name: Publish rolling cranelift-1.93 release
         uses: softprops/action-gh-release@v3
         with:
+          tag_name: cranelift-1.93
+          target_commitish: ${{ github.sha }}
+          name: cranelift-1.93
           files: |
             artefacts/*.tar.xz
             artefacts/*.tar.xz.sha256
           fail_on_unmatched_files: true
-          # body goes above the auto-generated "What's Changed" changelog.
-          # one line per paragraph -- github renders release notes as GFM,
-          # where a single newline becomes a hard line break.
+          # static note only -- no generate_release_notes (a moving tag makes
+          # the auto "what's changed" diff meaningless). one line per
+          # paragraph: github renders release notes as GFM, where a single
+          # newline becomes a hard line break.
           body: |
             ### BYOL -- bring your own linker
 
             this is a cranelift-only rustc (no LLVM codegen backend). it does not provide a linker of its own to rely on -- rustc still shells out to an external linker for the final link step, so you must bring one. a system `cc` / `ld` works, or a standalone linker like [wild](https://github.com/wild-linker/wild). the not-quite-rust rock wires up wild for you; standalone consumers of these tarballs supply their own.
-          generate_release_notes: true

@@ -25,9 +25,11 @@
 
 set -euo pipefail
 
-# Pinned to the current REVISION (cranelift-1.93/r7). Bump in lockstep
-# with REVISION when a newer cranelift toolchain is published.
-CRANELIFT_TAG=cranelift-1.93/r7
+# The cranelift toolchain rolls into a single fixed release tag
+# (cranelift-release.yaml publishes cranelift-1.93 afresh each rev). Pin
+# the bare tag -- it always points at the latest toolchain, so this never
+# needs bumping; the rock picks up a new toolchain on its next rebuild.
+CRANELIFT_TAG=cranelift-1.93
 RUST_VER=1.93.0
 RELEASE_BASE=https://github.com/lczyk/not-quite-rust-rock/releases/download/${CRANELIFT_TAG}
 
