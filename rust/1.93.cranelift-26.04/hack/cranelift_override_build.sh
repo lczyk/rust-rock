@@ -71,16 +71,22 @@ for base in "${tarballs[@]}"; do
     fi
 done
 
-# Gate: the installed librustc_driver must have no libLLVM in DT_NEEDED
-# -- proves this is the cranelift-only build, not an LLVM one.
+# Sanity: install produced a librustc_driver at all.
 driver=$(find "$prefix/lib" -name 'librustc_driver-*.so' | head -n1)
 test -n "$driver" || { echo "no librustc_driver after install" >&2; exit 1; }
-if readelf -dW "$driver" | grep -qi 'NEEDED.*libLLVM'; then
-    echo "FAIL: installed $driver has libLLVM in DT_NEEDED" >&2
-    readelf -dW "$driver" | grep NEEDED >&2
+
+# Gate: no installed ELF object may link libLLVM -- not just the driver, but
+# rustc, libstd, and the cranelift backend .so too. Proves this is the
+# cranelift-only build. libLLVM.so itself does not link libLLVM, so its mere
+# presence (older tarballs) does not trip the gate.
+bad=$(find "$prefix" -type f \( -name '*.so' -o -name '*.so.*' -o -perm -u+x \) \
+    -exec sh -c 'readelf -dW "$1" 2>/dev/null | grep -qi "NEEDED.*libLLVM" && echo "$1"' _ {} \;)
+if [ -n "$bad" ]; then
+    echo "FAIL: libLLVM in DT_NEEDED of installed object(s):" >&2
+    echo "$bad" >&2
     exit 1
 fi
-echo "OK: $driver has no libLLVM dependency"
+echo "OK: no installed ELF object links libLLVM"
 
 # Confirm the cranelift backend landed where rustc looks for it.
 clif=$(find "$prefix/lib/rustlib/$TRIPLE/codegen-backends" \

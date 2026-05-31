@@ -115,6 +115,12 @@ parts:
     prime:
       - "*"
       - "-usr/lib/rustlib/*-linux-*/lib/libtest-*.rlib"
+      # libLLVM is dead weight in a cranelift-only build (librustc_driver
+      # NEEDED has no libLLVM -- gated above). The bootstrap now strips it
+      # from the rustc tarball upstream, so a current toolchain ships none.
+      # This prune is a just-in-case net -- catches an older pinned tarball
+      # (or any future regression) that still carries the ~155 MB .so.
+      - "-usr/lib/libLLVM*"
 
   wild:
     plugin: nil
