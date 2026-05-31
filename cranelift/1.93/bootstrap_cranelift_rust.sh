@@ -169,13 +169,18 @@ driver=$(find build -path '*/stage1/lib/librustc_driver-*.so' | head -n1)
 test -n "$driver" || { echo "[bootstrap] FAIL: no librustc_driver.so produced" >&2; exit 1; }
 ls -la "$driver"
 
-# Slim the rustc tarball. download-ci-llvm = true stages a ~155 MB
-# libLLVM.so into the sysroot (needed for rustc_llvm's build-time FFI),
-# and x.py dist bundles it into the rustc component even though the
-# cranelift-only librustc_driver never links it (verified just above).
-# Strip the file + its rust-installer manifest lines so neither the
-# release tarball nor the rock built from it carry the dead weight.
-echo "[bootstrap] stripping libLLVM from rustc dist tarball"
+# Slim the rustc tarball. Two kinds of LLVM dead weight ride in from the
+# rust dist even though this is a cranelift-only build that links through
+# wild, not LLVM:
+#   - libLLVM.so (~155 MB) -- staged by download-ci-llvm for rustc_llvm's
+#     build-time FFI and bundled into the rustc component; nothing links it.
+#   - rust-lld (+ its gcc-ld/ ld.lld symlinks) -- rust's bundled LLD linker,
+#     an LLVM program that DT_NEEDEDs libLLVM. the rock links via wild, so
+#     rust-lld is never invoked.
+# Both live in the rustc component. Strip each (file + rust-installer
+# manifest line) so neither the release nor the rock carries them, and the
+# strict no-libLLVM-linkage gate below stays green.
+echo "[bootstrap] stripping libLLVM + rust-lld from rustc dist tarball"
 rustc_tar="build/dist/rustc-${RUST_TAG}-${HOST_TRIPLE}.tar.xz"
 test -f "$rustc_tar" || { echo "[bootstrap] FAIL: $rustc_tar not found" >&2; exit 1; }
 strip_dir=$(mktemp -d)
@@ -191,9 +196,11 @@ while IFS= read -r f; do
     man="$top/manifest-${comp}.in"
     [ -f "$man" ] && sed -i "\|^file:${rel}\$|d" "$man"
     echo "[bootstrap]   dropped ${comp}: ${rel}"
-done < <(find "$top" -path '*/lib/libLLVM*')
+done < <(find "$top" \( -path '*/lib/libLLVM*' \
+                       -o -path '*/bin/rust-lld' \
+                       -o -path '*/bin/gcc-ld/*' \))
 if [ "$found" -eq 0 ]; then
-    echo "[bootstrap] NOTE: no libLLVM in rustc tarball -- nothing to strip"
+    echo "[bootstrap] NOTE: no libLLVM / rust-lld in rustc tarball -- nothing to strip"
 else
     rm -f "$rustc_tar"
     tar -cJf "$rustc_tar" -C "$strip_dir" "rustc-${RUST_TAG}-${HOST_TRIPLE}"
