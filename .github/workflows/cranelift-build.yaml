@@ -54,20 +54,6 @@ jobs:
           bash cranelift/1.93/bootstrap_cranelift_rust.sh \
               "$RUNNER_TEMP/rust-cranelift-bootstrap"
 
-      - name: Verify librustc_driver has no libLLVM
-        run: |
-          set -euo pipefail
-          driver=$(find "$RUNNER_TEMP/rust-cranelift-bootstrap/rust/build" \
-              -path '*/stage1/lib/librustc_driver-*.so' | head -n1)
-          test -n "$driver" || { echo "no librustc_driver" >&2; exit 1; }
-          if readelf -dW "$driver" | grep -qi 'NEEDED.*libLLVM'; then
-              echo "FAIL: $driver has libLLVM in DT_NEEDED" >&2
-              readelf -dW "$driver" | grep NEEDED >&2
-              exit 1
-          fi
-          echo "OK: $driver has no libLLVM dependency"
-          readelf -dW "$driver" | grep NEEDED
-
       - name: cg_clif testsuite
         env:
           CG_CLIF_FORCE_GNU_AS: '1'
@@ -116,6 +102,24 @@ jobs:
               sha256sum "$f" > "$f.sha256"
           done
           ls -la
+
+      - name: Verify no released tarball links libLLVM
+        # Gate the exact artefacts about to be uploaded/released -- all three
+        # tarballs (rustc post-strip, rust-std, cranelift backend .so). What
+        # ships is all that matters, so we sweep the packaged contents, not
+        # the build tree. Fails on any ELF with libLLVM in DT_NEEDED.
+        run: |
+          set -euo pipefail
+          gate=$(mktemp -d)
+          for t in dist-out/*.tar.xz; do tar -xJf "$t" -C "$gate"; done
+          bad=$(find "$gate" -type f \( -name '*.so' -o -name '*.so.*' -o -perm -u+x \) \
+              -exec sh -c 'readelf -dW "$1" 2>/dev/null | grep -qi "NEEDED.*libLLVM" && echo "$1"' _ {} \;)
+          if [ -n "$bad" ]; then
+              echo "FAIL: libLLVM in DT_NEEDED of released object(s):" >&2
+              echo "$bad" | sed "s|^$gate/||" >&2
+              exit 1
+          fi
+          echo "OK: no released tarball ELF object links libLLVM"
 
       - name: Upload tarballs as workflow artefact
         uses: actions/upload-artifact@v6
