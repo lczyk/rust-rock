@@ -20,6 +20,14 @@
 #                         without it every compile fails with
 #                         "couldn't create a temp dir"
 #
+# Plus one slice the LLVM rock never needed: binutils_assembler, for
+# /usr/bin/as. The cranelift backend was built with CG_CLIF_FORCE_GNU_AS
+# =1 so it shells out to the system assembler for global_asm! / asm!;
+# without `as` rustc panics with "Failed to spawn `as`". (Only the
+# assembler slice -- not binutils_linker, which would fight wild for
+# /usr/bin/ld.) LLVM's integrated assembler meant the LLVM rock had no
+# such dependency.
+#
 # `chisel cut` is wrapped in hack/chisel_cut.sh to retry on the
 # intermittent "expected digest ..." flake from the ubuntu archive.
 
@@ -39,6 +47,7 @@ bash "$CRAFT_PROJECT_DIR/hack/chisel_cut.sh" \
     libc6-dev_runtime \
     libc6-dev_libm \
     libgcc-s1_libs \
+    binutils_assembler \
     base-files_chisel \
     base-files_release-info \
     base-files_tmp
