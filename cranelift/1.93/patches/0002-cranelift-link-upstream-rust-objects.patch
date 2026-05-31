@@ -1,8 +1,8 @@
 diff --git a/compiler/rustc_codegen_ssa/src/back/link.rs b/compiler/rustc_codegen_ssa/src/back/link.rs
-index d35c3b6b..8167d830 100644
+index d35c3b6b..75190d2a 100644
 --- a/compiler/rustc_codegen_ssa/src/back/link.rs
 +++ b/compiler/rustc_codegen_ssa/src/back/link.rs
-@@ -3036,14 +3036,15 @@ fn relevant_lib(sess: &Session, lib: &NativeLib) -> bool {
+@@ -3036,15 +3036,16 @@ fn relevant_lib(sess: &Session, lib: &NativeLib) -> bool {
      }
  }
 
@@ -16,7 +16,6 @@ index d35c3b6b..8167d830 100644
 -        }
 -        config::Lto::No | config::Lto::ThinLocal => false,
 -    }
--}
 +pub(crate) fn are_upstream_rust_objects_already_included(_sess: &Session) -> bool {
 +    // HACK(cranelift): this is a cranelift-only build of rustc. cranelift has
 +    // no LTO, so it never bakes upstream rust objects into the crate -- the
@@ -28,4 +27,5 @@ index d35c3b6b..8167d830 100644
 +    // cg_clif's init() already warns that LTO is unsupported; returning false
 +    // unconditionally here makes a requested LTO harmless instead of fatal.
 +    false
-+}
+ }
+
