@@ -191,10 +191,15 @@ while IFS= read -r f; do
     found=1
     sub=${f#"$top"/}      # <component>/<rel> (e.g. rustc/lib/libLLVM-...so)
     comp=${sub%%/*}       # rust-installer component dir
-    rel=${sub#*/}         # path under it, as listed in manifest-<comp>.in
+    rel=${sub#*/}         # path under it, as listed in <comp>/manifest.in
+    # rust-installer keeps the file list at <component>/manifest.in, one
+    # `file:<rel>` line per file. drop the file AND its manifest line, or
+    # install.sh later fails copying a file the manifest still references.
+    man="$top/${comp}/manifest.in"
+    test -f "$man" || { echo "[bootstrap] FAIL: manifest not found: $man" >&2; exit 1; }
+    grep -qxF "file:${rel}" "$man" || { echo "[bootstrap] FAIL: no manifest line for $rel" >&2; exit 1; }
     rm -f "$f"
-    man="$top/manifest-${comp}.in"
-    [ -f "$man" ] && sed -i "\|^file:${rel}\$|d" "$man"
+    sed -i "\|^file:${rel}\$|d" "$man"
     echo "[bootstrap]   dropped ${comp}: ${rel}"
 done < <(find "$top" \( -path '*/lib/libLLVM*' \
                        -o -path '*/bin/rust-lld' \
