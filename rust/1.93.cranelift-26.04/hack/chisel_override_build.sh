@@ -14,6 +14,8 @@
 #                         via -lutil / -lrt / ...; without them wild
 #                         fails with "Couldn't find library util"
 #   - libc6-dev runtime   crt objects (crt1.o, crti.o, crtn.o, Scrt1.o)
+#   - libc6-dev libm      /usr/lib/<triple>/libm.so so -lm resolves;
+#                         without it wild fails "Couldn't find library m"
 #   - base-files_tmp      the /tmp dir rustc needs for codegen scratch;
 #                         without it every compile fails with
 #                         "couldn't create a temp dir"
@@ -35,6 +37,7 @@ bash "$CRAFT_PROJECT_DIR/hack/chisel_cut.sh" \
     libc6_libs \
     libc6-dev_core \
     libc6-dev_runtime \
+    libc6-dev_libm \
     libgcc-s1_libs \
     base-files_chisel \
     base-files_release-info \
