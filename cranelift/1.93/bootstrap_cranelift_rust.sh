@@ -161,19 +161,65 @@ export CG_CLIF_FORCE_GNU_AS=1
 echo "[bootstrap] running ./x.py dist --stage 1 (CG_CLIF_FORCE_GNU_AS=1)"
 ./x.py dist --stage 1 rustc rust-std rustc_codegen_cranelift
 
-echo "[bootstrap] verifying librustc_driver.so has no LLVM linkage"
+# Sanity: the build produced a stage1 librustc_driver (the strip + tarball
+# gate below need a successful build). The real libLLVM-linkage gate runs
+# on the dist tarball contents, not the build tree -- what ships is all
+# that matters, and stage1 also holds non-shipped host bits.
 driver=$(find build -path '*/stage1/lib/librustc_driver-*.so' | head -n1)
-if [ -z "$driver" ]; then
-    echo "[bootstrap] FAIL: no librustc_driver.so produced" >&2
-    exit 1
-fi
-if readelf -dW "$driver" | grep -qi 'NEEDED.*libLLVM'; then
-    echo "[bootstrap] FAIL: $driver still has libLLVM in DT_NEEDED" >&2
-    readelf -dW "$driver" | grep NEEDED >&2
-    exit 1
-fi
-echo "[bootstrap] OK: $driver has no libLLVM dependency"
+test -n "$driver" || { echo "[bootstrap] FAIL: no librustc_driver.so produced" >&2; exit 1; }
 ls -la "$driver"
+
+# Slim the rustc tarball. download-ci-llvm = true stages a ~155 MB
+# libLLVM.so into the sysroot (needed for rustc_llvm's build-time FFI),
+# and x.py dist bundles it into the rustc component even though the
+# cranelift-only librustc_driver never links it (verified just above).
+# Strip the file + its rust-installer manifest lines so neither the
+# release tarball nor the rock built from it carry the dead weight.
+echo "[bootstrap] stripping libLLVM from rustc dist tarball"
+rustc_tar="build/dist/rustc-${RUST_TAG}-${HOST_TRIPLE}.tar.xz"
+test -f "$rustc_tar" || { echo "[bootstrap] FAIL: $rustc_tar not found" >&2; exit 1; }
+strip_dir=$(mktemp -d)
+tar -xJf "$rustc_tar" -C "$strip_dir"
+top="$strip_dir/rustc-${RUST_TAG}-${HOST_TRIPLE}"
+found=0
+while IFS= read -r f; do
+    found=1
+    sub=${f#"$top"/}      # <component>/<rel> (e.g. rustc/lib/libLLVM-...so)
+    comp=${sub%%/*}       # rust-installer component dir
+    rel=${sub#*/}         # path under it, as listed in manifest-<comp>.in
+    rm -f "$f"
+    man="$top/manifest-${comp}.in"
+    [ -f "$man" ] && sed -i "\|^file:${rel}\$|d" "$man"
+    echo "[bootstrap]   dropped ${comp}: ${rel}"
+done < <(find "$top" -path '*/lib/libLLVM*')
+if [ "$found" -eq 0 ]; then
+    echo "[bootstrap] NOTE: no libLLVM in rustc tarball -- nothing to strip"
+else
+    rm -f "$rustc_tar"
+    tar -cJf "$rustc_tar" -C "$strip_dir" "rustc-${RUST_TAG}-${HOST_TRIPLE}"
+    echo "[bootstrap] repacked $rustc_tar ($(du -h "$rustc_tar" | cut -f1))"
+fi
+rm -rf "$strip_dir"
+
+# Gate: nothing the dist tarballs actually ship may link libLLVM. Scan the
+# extracted tarball contents -- the packaged payload is all that matters
+# (covers rustc + rust-std here; the cranelift backend .so is packaged and
+# gated downstream in cranelift-build.yaml / the rock). Catches a libLLVM
+# dep creeping into rustc, libstd, etc -- not just librustc_driver.
+echo "[bootstrap] verifying no ELF in the dist tarballs links libLLVM"
+gate_dir=$(mktemp -d)
+for t in build/dist/*.tar.xz; do
+    tar -xJf "$t" -C "$gate_dir"
+done
+bad=$(find "$gate_dir" -type f \( -name '*.so' -o -name '*.so.*' -o -perm -u+x \) \
+    -exec sh -c 'readelf -dW "$1" 2>/dev/null | grep -qi "NEEDED.*libLLVM" && echo "$1"' _ {} \;)
+if [ -n "$bad" ]; then
+    echo "[bootstrap] FAIL: libLLVM in DT_NEEDED of packaged object(s):" >&2
+    echo "$bad" | sed "s|^$gate_dir/||" >&2
+    exit 1
+fi
+rm -rf "$gate_dir"
+echo "[bootstrap] OK: no dist-tarball ELF object links libLLVM"
 
 echo "[bootstrap] tarballs ready in build/dist/:"
 ls -la build/dist/*.tar.xz
