@@ -24,11 +24,16 @@ workdir=$(mktemp -d --suffix=-wild)
 curl -fsSL --retry 5 --retry-delay 5 -o "$workdir/wild.tar.gz" "$url"
 tar -xzf "$workdir/wild.tar.gz" -C "$workdir"
 
+wsrc="$workdir/wild-linker-${WILD_VERSION}-${WILD_TRIPLE}"
 mkdir -p "$CRAFT_PART_INSTALL/usr/bin"
-install -m 755 \
-    "$workdir/wild-linker-${WILD_VERSION}-${WILD_TRIPLE}/wild" \
-    "$CRAFT_PART_INSTALL/usr/bin/wild"
+install -m 755 "$wsrc/wild" "$CRAFT_PART_INSTALL/usr/bin/wild"
 ln -s wild "$CRAFT_PART_INSTALL/usr/bin/ld"
+
+# wild is dual MIT / Apache-2.0; ship its licences so the bundled linker
+# binary is covered. the upstream tarball includes them.
+doc="$CRAFT_PART_INSTALL/usr/share/doc/wild"
+mkdir -p "$doc"
+cp "$wsrc/LICENSE-APACHE" "$wsrc/LICENSE-MIT" "$doc/"
 
 # /usr/bin/cc -> not-quite-cargo. The not-quite-cargo binary lives
 # in the sibling `not-quite-cargo` part; at prime time both parts
