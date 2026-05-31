@@ -132,7 +132,7 @@ parts:
     after: [chisel]
     source: https://github.com/lczyk/not-quite-cargo.git
     source-type: git
-    source-tag: v0.8.3
+    source-tag: v0.8.5
     source-subdir: go
     build-snaps:
       - go/1.24/stable

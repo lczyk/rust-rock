@@ -8,9 +8,15 @@
 # and the cranelift codegen backend come from the published cranelift
 # release (see hack/cranelift_override_build.sh). The slices the LLVM
 # rock got transitively via rustc-1.93 are listed here explicitly:
-# libc6 + libgcc-s1 (runtime libs) and base-files_tmp (the /tmp dir
-# rustc needs for codegen scratch -- without it every compile fails
-# with "couldn't create a temp dir").
+#   - libc6 + libgcc-s1   runtime libs
+#   - libc6-dev core      static stub archives (libutil.a, librt.a,
+#                         libpthread.a, ...) the link line references
+#                         via -lutil / -lrt / ...; without them wild
+#                         fails with "Couldn't find library util"
+#   - libc6-dev runtime   crt objects (crt1.o, crti.o, crtn.o, Scrt1.o)
+#   - base-files_tmp      the /tmp dir rustc needs for codegen scratch;
+#                         without it every compile fails with
+#                         "couldn't create a temp dir"
 #
 # `chisel cut` is wrapped in hack/chisel_cut.sh to retry on the
 # intermittent "expected digest ..." flake from the ubuntu archive.
@@ -27,6 +33,8 @@ bash "$CRAFT_PROJECT_DIR/hack/chisel_cut.sh" \
     "$CHISEL_RELEASES_DIR" \
     libgcc-14-dev_core \
     libc6_libs \
+    libc6-dev_core \
+    libc6-dev_runtime \
     libgcc-s1_libs \
     base-files_chisel \
     base-files_release-info \
