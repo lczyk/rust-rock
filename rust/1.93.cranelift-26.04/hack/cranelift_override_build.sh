@@ -25,9 +25,9 @@
 
 set -euo pipefail
 
-# Pinned to the current REVISION (cranelift-1.93/r3). Bump in lockstep
+# Pinned to the current REVISION (cranelift-1.93/r5). Bump in lockstep
 # with REVISION when a newer cranelift toolchain is published.
-CRANELIFT_TAG=cranelift-1.93/r3
+CRANELIFT_TAG=cranelift-1.93/r5
 RUST_VER=1.93.0
 RELEASE_BASE=https://github.com/lczyk/not-quite-rust-rock/releases/download/${CRANELIFT_TAG}
 
