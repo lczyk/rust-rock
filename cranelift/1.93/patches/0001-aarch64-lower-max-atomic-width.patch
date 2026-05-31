@@ -1,0 +1,13 @@
+diff --git a/compiler/rustc_target/src/spec/targets/aarch64_unknown_linux_gnu.rs b/compiler/rustc_target/src/spec/targets/aarch64_unknown_linux_gnu.rs
+index f7e1cbfa..bac2a05b 100644
+--- a/compiler/rustc_target/src/spec/targets/aarch64_unknown_linux_gnu.rs
++++ b/compiler/rustc_target/src/spec/targets/aarch64_unknown_linux_gnu.rs
+@@ -21,7 +21,7 @@ pub(crate) fn target() -> Target {
+             // and we tend to encounter interesting bugs in AArch64 unwinding code if we do not
+             frame_pointer: FramePointer::NonLeaf,
+             mcount: "\u{1}_mcount".into(),
+-            max_atomic_width: Some(128),
++            max_atomic_width: Some(64),  // HACK cranelift: aarch64 backend lacks 128bit atomics
+             stack_probes: StackProbeType::Inline,
+             supported_sanitizers: SanitizerSet::ADDRESS
+                 | SanitizerSet::CFI

@@ -2,12 +2,18 @@
 # Bootstrap rust w/ a cranelift-only librustc_driver (no libLLVM
 # DT_NEEDED), against the rust X.Y.Z source.
 #
-# Three pieces of magic, all hard-won from the spike documented in
+# Pieces of magic, all hard-won from the spike documented in
 # cranelift_plan.md (kept out-of-tree, ralph-loop scratch):
 #
-#   1. patch the aarch64 target spec to lower max_atomic_width from
-#      128 to 64. cranelift's aarch64 backend doesn't implement
-#      128bit atomics; without this, `core` won't compile.
+#   1. source patches, applied from cranelift/1.93/patches/ via
+#      `git apply` right after clone (standalone files, not inline sed):
+#        0001 -- lower aarch64 max_atomic_width 128 -> 64. cranelift's
+#                aarch64 backend lacks 128bit atomics; core won't
+#                compile otherwise.
+#        0002 -- are_upstream_rust_objects_already_included -> false, so
+#                a requested `-C lto` doesn't make rustc drop the std
+#                rlibs from the link (cranelift can't LTO -- cg_clif
+#                warns and we make it harmless instead of a link error).
 #
 #   2. set CG_CLIF_FORCE_GNU_AS=1 when compiling cranelift itself,
 #      so the cranelift backend uses the system `as` binary for
@@ -47,6 +53,11 @@ set -euo pipefail
 RUST_TAG=${RUST_TAG:-1.93.0}
 WORK=${1:-/tmp/rust-cranelift-bootstrap}
 
+# Resolve the patches dir next to this script (before any cd). Patches
+# are applied to the rust source tree right after clone -- see below.
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+PATCHES="$SCRIPT_DIR/patches"
+
 case "$(uname -m)" in
     x86_64)  HOST_TRIPLE=x86_64-unknown-linux-gnu ;;
     aarch64) HOST_TRIPLE=aarch64-unknown-linux-gnu ;;
@@ -67,20 +78,27 @@ if [ ! -d rust ]; then
     # minutes of CI clone time.
     git clone --depth 2 --branch "$RUST_TAG" \
         https://github.com/rust-lang/rust.git
+
+    # Apply our patches right after a fresh clone (once -- re-runs that
+    # reuse an existing tree skip both clone and patching). Kept as
+    # standalone files under cranelift/1.93/patches/ rather than inline
+    # sed so they're reviewable and version-controlled:
+    #   0001 -- lower aarch64 max_atomic_width 128 -> 64. cranelift's
+    #           aarch64 backend lacks 128bit atomics, so core won't
+    #           compile otherwise. harmless on x86_64 -- it only edits the
+    #           aarch64 target spec, which this build doesn't compile.
+    #   0002 -- are_upstream_rust_objects_already_included -> false, so a
+    #           requested `-C lto` doesn't make rustc drop the std rlibs
+    #           from the final link (cranelift can't LTO; cg_clif already
+    #           warns "LTO is not supported"). without this, lto=true
+    #           projects fail to link with undefined std symbols.
+    ( cd rust
+      for p in "$PATCHES"/*.patch; do
+          echo "[bootstrap] git apply $p"
+          git apply "$p"
+      done )
 fi
 cd rust
-
-# Patch (1): lower max_atomic_width on aarch64 from 128 to 64 so
-# core compiles under cranelift (which lacks 128bit atomics on
-# aarch64). The same setting is 0 issues for x86_64 -- guard with
-# the host arch.
-if [ "$HOST_TRIPLE" = "aarch64-unknown-linux-gnu" ]; then
-    spec=compiler/rustc_target/src/spec/targets/aarch64_unknown_linux_gnu.rs
-    if grep -q 'max_atomic_width: Some(128),' "$spec"; then
-        echo "[bootstrap] patching $spec -- max_atomic_width 128 -> 64"
-        sed -i 's|max_atomic_width: Some(128),|max_atomic_width: Some(64),  // HACK cranelift|' "$spec"
-    fi
-fi
 
 echo "[bootstrap] writing config.toml (cranelift-only, no LLVM, target=$HOST_TRIPLE)"
 cat > config.toml <<CONFIG
