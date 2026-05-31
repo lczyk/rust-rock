@@ -137,6 +137,14 @@ tools = []
 # (see the `Add cranelift codegen tarball` step in
 # cranelift-build.yaml).
 codegen-backends = ["cranelift"]
+# Don't build or ship rust-lld. On x86_64-unknown-linux-gnu rustc otherwise
+# defaults to link-self-contained=+linker, i.e. it links with the bundled
+# rust-lld -- which is an LLVM program (DT_NEEDED libLLVM) and the only
+# thing forcing libLLVM into the shipped toolchain. with lld = false there
+# is no bundled linker, the linker default falls back to the external cc/ld
+# path, and this becomes a genuine bring-your-own-linker toolchain (the rock
+# supplies wild; standalone users supply a system cc/ld).
+lld = false
 debug = false
 debug-assertions = false
 incremental = false
@@ -169,18 +177,14 @@ driver=$(find build -path '*/stage1/lib/librustc_driver-*.so' | head -n1)
 test -n "$driver" || { echo "[bootstrap] FAIL: no librustc_driver.so produced" >&2; exit 1; }
 ls -la "$driver"
 
-# Slim the rustc tarball. Two kinds of LLVM dead weight ride in from the
-# rust dist even though this is a cranelift-only build that links through
-# wild, not LLVM:
-#   - libLLVM.so (~155 MB) -- staged by download-ci-llvm for rustc_llvm's
-#     build-time FFI and bundled into the rustc component; nothing links it.
-#   - rust-lld (+ its gcc-ld/ ld.lld symlinks) -- rust's bundled LLD linker,
-#     an LLVM program that DT_NEEDEDs libLLVM. the rock links via wild, so
-#     rust-lld is never invoked.
-# Both live in the rustc component. Strip each (file + rust-installer
-# manifest line) so neither the release nor the rock carries them, and the
-# strict no-libLLVM-linkage gate below stays green.
-echo "[bootstrap] stripping libLLVM + rust-lld from rustc dist tarball"
+# Slim the rustc tarball. libLLVM.so (~155 MB) is staged by download-ci-llvm
+# for rustc_llvm's build-time FFI and bundled into the rustc component even
+# though nothing in a cranelift-only build links it. (rust-lld, the other
+# libLLVM-linking artefact, is no longer built -- see lld = false above.)
+# Strip the file + its rust-installer manifest line so neither the release
+# nor the rock carries it, and the strict no-libLLVM-linkage gate below
+# stays green.
+echo "[bootstrap] stripping libLLVM from rustc dist tarball"
 rustc_tar="build/dist/rustc-${RUST_TAG}-${HOST_TRIPLE}.tar.xz"
 test -f "$rustc_tar" || { echo "[bootstrap] FAIL: $rustc_tar not found" >&2; exit 1; }
 strip_dir=$(mktemp -d)
@@ -201,11 +205,9 @@ while IFS= read -r f; do
     rm -f "$f"
     sed -i "\|^file:${rel}\$|d" "$man"
     echo "[bootstrap]   dropped ${comp}: ${rel}"
-done < <(find "$top" \( -path '*/lib/libLLVM*' \
-                       -o -path '*/bin/rust-lld' \
-                       -o -path '*/bin/gcc-ld/*' \))
+done < <(find "$top" -path '*/lib/libLLVM*')
 if [ "$found" -eq 0 ]; then
-    echo "[bootstrap] NOTE: no libLLVM / rust-lld in rustc tarball -- nothing to strip"
+    echo "[bootstrap] NOTE: no libLLVM in rustc tarball -- nothing to strip"
 else
     rm -f "$rustc_tar"
     tar -cJf "$rustc_tar" -C "$strip_dir" "rustc-${RUST_TAG}-${HOST_TRIPLE}"
