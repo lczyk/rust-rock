@@ -89,6 +89,17 @@ jobs:
           mkdir -p "$staging/$rel"
           cp "$clif" "$staging/$rel/"
 
+          # the rust-installer rustc / rust-std tarballs ship their licences
+          # under share/doc/rust; this hand-rolled tarball must carry its own
+          # so the standalone artefact is self-describing. the backend is
+          # rust-lang/rust code, dual MIT / Apache-2.0.
+          doc="share/doc/rustc_codegen_cranelift"
+          mkdir -p "$staging/$doc"
+          shopt -s nullglob
+          lic=("$src/compiler/rustc_codegen_cranelift"/LICENSE-*)
+          test "${#lic[@]}" -gt 0 || { echo "no cranelift LICENSE files found" >&2; exit 1; }
+          cp "${lic[@]}" "$src/compiler/rustc_codegen_cranelift/Readme.md" "$staging/$doc/"
+
           pkg="rustc-codegen-cranelift-$ver-$triple"
           tar -cJf "$src/build/dist/$pkg.tar.xz" -C "$staging" .
 
