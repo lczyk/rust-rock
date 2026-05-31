@@ -151,3 +151,8 @@ parts:
         -out ./internal/version/version.go -pkg version
       cd "$CRAFT_PART_BUILD"
       craftctl default
+      # ship nqc's LICENSE so the bundled /usr/bin/not-quite-cargo is
+      # covered, like wild and the rust toolchain.
+      doc="$CRAFT_PART_INSTALL/usr/share/doc/not-quite-cargo"
+      mkdir -p "$doc"
+      cp "$CRAFT_PART_BUILD/LICENSE" "$doc/"
