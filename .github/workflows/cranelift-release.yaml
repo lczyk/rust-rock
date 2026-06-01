@@ -28,17 +28,66 @@ on:
   workflow_dispatch:
 
 jobs:
+  # Skip the ~30 min toolchain rebuild when nothing that affects it changed
+  # since the previous cranelift-1.93/rN tag. The rev tag still lands (parity
+  # with the rock rN tags); the existing cranelift-1.93-latest release already
+  # holds the right artefacts. A manual run (workflow_dispatch) always builds.
+  changed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Decide whether to build
+        id: check
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+              echo "manual run -- build"
+              echo "build=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          cur="${{ github.ref_name }}"
+          # previous toolchain tag by creation time (avoids the rN numeric-sort
+          # gotcha), excluding the one that just triggered this run.
+          prev=$(git tag -l 'cranelift-1.93/r*' --sort=-creatordate \
+                  | grep -vFx "$cur" | head -n1 || true)
+          if [ -z "$prev" ]; then
+              echo "no prior toolchain tag -- build"
+              echo "build=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # paths that affect the toolchain build/test/publish
+          if git diff --quiet "$prev" "${{ github.sha }}" -- \
+               cranelift/1.93/ \
+               .github/workflows/cranelift-build.yaml \
+               .github/workflows/cranelift-test.yaml \
+               .github/workflows/cranelift-release.yaml; then
+              echo "no toolchain-relevant changes since $prev -- skip rebuild"
+              echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+              echo "toolchain-relevant changes since $prev -- build"
+              echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: changed
+    if: needs.changed.outputs.build == 'true'
     uses: ./.github/workflows/cranelift-build.yaml
 
   test:
-    needs: build
+    needs: [changed, build]
+    if: needs.changed.outputs.build == 'true'
     uses: ./.github/workflows/cranelift-test.yaml
 
   publish-release:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    needs: [build, test]
+    needs: [changed, build, test]
+    if: needs.changed.outputs.build == 'true'
     permissions:
       contents: write
 
