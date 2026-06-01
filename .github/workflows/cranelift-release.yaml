@@ -51,6 +51,9 @@ jobs:
       - name: Roll prior cranelift release objects
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # this job has no checkout, so gh has no git remote to infer the repo
+          # from -- give it explicitly or every gh call fails "not a git repo".
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           # Drop every existing cranelift release object: the fixed
@@ -58,17 +61,18 @@ jobs:
           # releases from the old scheme. Only the fixed cranelift-1.93 tag
           # is removed (--cleanup-tag), so it can be recreated at this commit;
           # the rev tags keep their refs (no --cleanup-tag).
-          gh release list --json tagName --jq '.[].tagName' \
-            | grep -E '^cranelift-1\.93(/r[0-9]+)?$' \
-            | while read -r t; do
-                if [ "$t" = "cranelift-1.93" ]; then
+          # grep || true: no match (clean repo) must not trip set -e/pipefail.
+          tags=$(gh release list --json tagName --jq '.[].tagName' \
+                  | grep -E '^cranelift-1\.93(/r[0-9]+)?$' || true)
+          for t in $tags; do
+              if [ "$t" = "cranelift-1.93" ]; then
                   echo "deleting fixed release + tag: $t"
                   gh release delete "$t" --cleanup-tag --yes || true
-                else
+              else
                   echo "deleting prior rev release object (keep ref): $t"
                   gh release delete "$t" --yes || true
-                fi
-              done
+              fi
+          done
 
       - name: Publish rolling cranelift-1.93 release
         uses: softprops/action-gh-release@v3
