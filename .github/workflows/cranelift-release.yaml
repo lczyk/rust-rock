@@ -4,20 +4,25 @@ name: cranelift-Release
 # (cranelift-<major.minor>/r<rev>, e.g. cranelift-1.93/r1).
 #
 # Rolling release: the rev tag triggers the run, but the published
-# github release always rolls into a single fixed tag, cranelift-1.93.
-# Each run deletes the prior cranelift release object(s) and recreates
-# cranelift-1.93 at the triggering commit, so the toolchain lives at a
-# stable URL -- releases/download/cranelift-1.93/<file> -- and the rock
-# pins the bare cranelift-1.93 tag, never a per-rev one. The rev tags
-# stay as git refs (audit trail / rollback); only the release objects
-# roll. Not make_latest -- the rock rN release (release.yaml) owns that.
+# github release always rolls into a single fixed tag. Each run deletes
+# the prior cranelift release object(s) and recreates the rolling release
+# at the triggering commit, so the toolchain lives at a stable URL and
+# the rock pins one tag, never a per-rev one. The rev tags stay as git
+# refs (audit trail / rollback); only the release objects roll.
+#
+# The rolling tag is cranelift-1.93-LATEST, not cranelift-1.93: the
+# cranelift-1.93/rN trigger tags make refs/tags/cranelift-1.93 a
+# directory, so git cannot also hold cranelift-1.93 as a tag (D/F
+# conflict). The release display name is still "cranelift-1.93"; the
+# stable asset URL is releases/download/cranelift-1.93-latest/<file>.
+# Not make_latest -- the rock rN release (release.yaml) owns that.
 
 on:
   push:
     tags:
       # Only rev tags trigger -- cranelift-<ver>/r<n> (e.g. cranelift-1.93/r2).
-      # `*` does not cross `/`, so this matches the rev tags but NOT the fixed
-      # cranelift-1.93 release tag the rolling publish recreates below --
+      # `*` does not cross `/`, so this matches the rev tags but NOT the
+      # cranelift-1.93-latest rolling tag the publish recreates below --
       # which would otherwise self-trigger this workflow in a loop.
       - 'cranelift-*/r[0-9]*'
   workflow_dispatch:
@@ -56,20 +61,24 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          # Drop every existing cranelift release object: the fixed
-          # cranelift-1.93 one and any leftover per-rev cranelift-1.93/rN
-          # releases from the old scheme. Only the fixed cranelift-1.93 tag
-          # is removed (--cleanup-tag), so it can be recreated at this commit;
-          # the rev tags keep their refs (no --cleanup-tag).
-          # grep || true: no match (clean repo) must not trip set -e/pipefail.
+          # Drop every existing cranelift release object so only the fresh
+          # rolling release survives. Matches: the rolling tag itself
+          # (cranelift-1.93-latest), any leftover per-rev cranelift-1.93/rN
+          # objects from the old scheme, and a dangling cranelift-1.93 draft.
+          # The rolling tag is NOT cranelift-1.93 -- that name is occupied as a
+          # directory by the cranelift-1.93/rN trigger tags (git D/F conflict),
+          # so the rolling release tags cranelift-1.93-latest (display name
+          # still cranelift-1.93). Only the rolling tag is removed
+          # (--cleanup-tag) so it can be recreated; rev tags keep their refs.
+          # grep || true: no match must not trip set -e/pipefail.
           tags=$(gh release list --json tagName --jq '.[].tagName' \
-                  | grep -E '^cranelift-1\.93(/r[0-9]+)?$' || true)
+                  | grep -E '^cranelift-1\.93(-latest|/r[0-9]+)?$' || true)
           for t in $tags; do
-              if [ "$t" = "cranelift-1.93" ]; then
-                  echo "deleting fixed release + tag: $t"
+              if [ "$t" = "cranelift-1.93-latest" ]; then
+                  echo "deleting rolling release + tag: $t"
                   gh release delete "$t" --cleanup-tag --yes || true
               else
-                  echo "deleting prior rev release object (keep ref): $t"
+                  echo "deleting prior release object (keep any ref): $t"
                   gh release delete "$t" --yes || true
               fi
           done
@@ -77,7 +86,10 @@ jobs:
       - name: Publish rolling cranelift-1.93 release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: cranelift-1.93
+          # tag is cranelift-1.93-latest, not cranelift-1.93 -- the latter is a
+          # directory in refs/tags (cranelift-1.93/rN), so git cannot also hold
+          # it as a tag. display name stays cranelift-1.93.
+          tag_name: cranelift-1.93-latest
           target_commitish: ${{ github.sha }}
           name: cranelift-1.93
           files: |

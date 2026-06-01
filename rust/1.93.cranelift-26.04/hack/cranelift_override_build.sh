@@ -26,10 +26,12 @@
 set -euo pipefail
 
 # The cranelift toolchain rolls into a single fixed release tag
-# (cranelift-release.yaml publishes cranelift-1.93 afresh each rev). Pin
-# the bare tag -- it always points at the latest toolchain, so this never
-# needs bumping; the rock picks up a new toolchain on its next rebuild.
-CRANELIFT_TAG=cranelift-1.93
+# (cranelift-release.yaml publishes it afresh each rev). The tag is
+# cranelift-1.93-latest, not cranelift-1.93 -- the latter is occupied as a
+# directory by the cranelift-1.93/rN trigger tags (git D/F conflict). Pin
+# the rolling tag -- it always points at the latest toolchain, so this
+# never needs bumping; the rock picks up a new toolchain on its next build.
+CRANELIFT_TAG=cranelift-1.93-latest
 RUST_VER=1.93.0
 RELEASE_BASE=https://github.com/lczyk/not-quite-rust-rock/releases/download/${CRANELIFT_TAG}
 
